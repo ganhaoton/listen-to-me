@@ -14,6 +14,8 @@ NeoForge 1.21.1 模组。独立于原版聊天/成就系统的一套对话框与
 | `/listentome create <对话ID>` | 创建对话 | OP |
 | `/listentome set chat <对话ID> text <页码> <内容>` | 设置对话页文本 | OP |
 | `/listentome set chat <对话ID> title <页码> <讲述者>` | 设置对话页讲述者 | OP |
+| `/listentome set chat <对话ID> achievement <成就ID>` | 设置读完该对话后弹出的成就 | OP |
+| `/listentome set chat <对话ID> achievement none` | 取消关联成就 | OP |
 | `/listentome set achievement <成就ID> title <大标题>` | 设置成就大标题 | OP |
 | `/listentome show chat <对话ID>` | 触发对话 | OP |
 | `/listentome show achievement <成就ID>` | 触发成就 | 所有人 |
@@ -45,12 +47,13 @@ Windows 文件名不允许 `:`，因此 `listentome:debug` 落盘为 `listentome
 }
 ```
 
-多页对话（`title`/`text` 写成数组的数组，`page` 为页数）：
+多页对话（`title`/`text` 写成数组的数组，`page` 为页数；可选 `achievement` 指定读完自动弹出的成就）：
 
 ```json
 {
   "id": "listentome:debug",
   "page": 2,
+  "achievement": "listentome:debug",
   "title": [["system", "#E6C875"], ["$playername$", "#E6C875"]],
   "text": [["看起来，测试通过了", "#FFFFFF"], ["这啥玩意？", "#FFFFFF"]]
 }

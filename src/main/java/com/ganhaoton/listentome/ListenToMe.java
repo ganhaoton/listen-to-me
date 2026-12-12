@@ -89,16 +89,19 @@ public final class ListenToMe {
         // 服务端再推送成就，保证"对话结束后弹出"的时序。
     }
 
-    /** 客户端读完对话后请求服务端发放关联成就（目前针对 debug 对话）。 */
+    /** 对话读完：按对话自身配置的 achievement 字段拉起关联成就。 */
     public static void onDialogueFinished(net.minecraft.world.entity.player.Player player, String chatId) {
-        if (!DataManager.DEBUG_ID.equals(chatId)) return;
-        Debug.log("ACH", "对话读完，发放关联成就 player={} chat={}",
-                player == null ? "null" : player.getGameProfile().getName(), chatId);
+        ChatData chat = DataManager.INSTANCE.chat(chatId);
+        if (chat == null) return;
+        String achievementId = chat.achievement();
+        if (achievementId == null || achievementId.isBlank()) return;
+        Debug.log("ACH", "对话读完，发放关联成就 player={} chat={} achievement={}",
+                player == null ? "null" : player.getGameProfile().getName(), chatId, achievementId);
         if (player instanceof ServerPlayer sp) {
-            showAchievementTo(DataManager.DEBUG_ID, sp);
+            showAchievementTo(achievementId, sp);
         } else {
             // 单人/客户端侧：本地直接弹
-            AchievementData ach = DataManager.INSTANCE.achievement(DataManager.DEBUG_ID);
+            AchievementData ach = DataManager.INSTANCE.achievement(achievementId);
             if (ach != null) ClientHandler.showLocalAchievement(ach);
         }
     }

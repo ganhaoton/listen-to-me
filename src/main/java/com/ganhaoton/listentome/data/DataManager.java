@@ -158,6 +158,8 @@ public final class DataManager {
         data.pages().add(new ChatData.Page(
                 new TextEntry("$playername$", TextEntry.DEFAULT_TITLE_COLOR),
                 new TextEntry("这啥玩意？", TextEntry.DEFAULT_TEXT_COLOR)));
+        // 默认 debug 对话读完自动弹 debug 成就（等价于旧版硬编码行为，现在可配置）
+        data.achievement(DEBUG_ID);
         return data;
     }
 
@@ -222,6 +224,17 @@ public final class DataManager {
         });
         data.ensurePage(page);
         data.setTitle(page, title);
+        saveChat(data);
+    }
+
+    /** 设置对话读完后自动弹出的成就 ID。 */
+    public void setChatAchievement(String id, String achievementId, boolean clear) {
+        ChatData data = chats.computeIfAbsent(id, k -> {
+            ChatData created = new ChatData(k);
+            created.ensurePage(0);
+            return created;
+        });
+        data.achievement(clear ? "" : achievementId);
         saveChat(data);
     }
 

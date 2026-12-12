@@ -34,7 +34,13 @@ public final class ListenToMeCommand {
                         .then(Commands.literal("title")
                                 .then(Commands.argument("page", IntegerArgumentType.integer(0))
                                         .then(Commands.argument("value", StringArgumentType.greedyString())
-                                                .executes(ListenToMeCommand::setChatTitle)))));
+                                                .executes(ListenToMeCommand::setChatTitle))))
+                        // 读完该对话后自动弹出的成就
+                        .then(Commands.literal("achievement")
+                                .then(Commands.argument("achievementId", IdArgument.id())
+                                        .executes(ListenToMeCommand::setChatAchievement))
+                                .then(Commands.literal("none")
+                                        .executes(ListenToMeCommand::clearChatAchievement))));
 
         // set achievement <id> title <大标题>
         var setAchievement = Commands.literal("achievement")
@@ -101,6 +107,23 @@ public final class ListenToMeCommand {
         DataManager.INSTANCE.setChatTitle(id, page, value);
         ctx.getSource().sendSuccess(() -> Component.literal(
                 "已设置对话 '" + id + "' 第 " + (page + 1) + " 页讲述者。"), false);
+        return 1;
+    }
+
+    private static int setChatAchievement(CommandContext<CommandSourceStack> ctx) {
+        String id = withNamespace(IdArgument.getId(ctx, "id"));
+        String achievementId = withNamespace(IdArgument.getId(ctx, "achievementId"));
+        DataManager.INSTANCE.setChatAchievement(id, achievementId, false);
+        ctx.getSource().sendSuccess(() -> Component.literal(
+                "对话 '" + id + "' 读完后将弹出成就 '" + achievementId + "'。"), false);
+        return 1;
+    }
+
+    private static int clearChatAchievement(CommandContext<CommandSourceStack> ctx) {
+        String id = withNamespace(IdArgument.getId(ctx, "id"));
+        DataManager.INSTANCE.setChatAchievement(id, "", true);
+        ctx.getSource().sendSuccess(() -> Component.literal(
+                "对话 '" + id + "' 已取消关联成就。"), false);
         return 1;
     }
 

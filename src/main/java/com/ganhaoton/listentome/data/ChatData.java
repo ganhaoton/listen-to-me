@@ -8,10 +8,12 @@ import com.google.gson.JsonPrimitive;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 一个对话：ID + 若干页。 */
+/** 一个对话：ID + 若干页 + 可选关联成就。 */
 public final class ChatData {
     private final String id;
     private final List<Page> pages = new ArrayList<>();
+    /** 读完这个对话后自动弹出的成就 ID；空表示不弹。 */
+    private String achievement = "";
 
     public record Page(TextEntry title, TextEntry text) {
     }
@@ -22,6 +24,14 @@ public final class ChatData {
 
     public String id() {
         return id;
+    }
+
+    public String achievement() {
+        return achievement;
+    }
+
+    public void achievement(String achievement) {
+        this.achievement = achievement == null ? "" : achievement;
     }
 
     public List<Page> pages() {
@@ -67,6 +77,9 @@ public final class ChatData {
         JsonObject root = new JsonObject();
         root.addProperty("id", id);
         root.addProperty("page", pages.size());
+        if (!achievement.isBlank()) {
+            root.addProperty("achievement", achievement);
+        }
 
         if (pages.size() == 1) {
             root.add("title", pages.get(0).title().toJson());
@@ -93,6 +106,9 @@ public final class ChatData {
      */
     public static ChatData fromJson(String id, JsonObject root) {
         ChatData data = new ChatData(id);
+        if (root.has("achievement") && root.get("achievement").isJsonPrimitive()) {
+            data.achievement = root.get("achievement").getAsString();
+        }
 
         JsonElement titleEl = root.get("title");
         JsonElement textEl = root.get("text");
