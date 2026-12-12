@@ -1,0 +1,56 @@
+### Gradle ###
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/**/build/
+# 本地机器相关配置（JDK 路径、代理等）
+gradle.properties.local
+local.properties
+
+### IntelliJ IDEA ###
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+!**/src/**/out/
+.run/
+
+### Eclipse ###
+.apt_generated
+.classpath
+.eclipse/
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+bin/
+!**/src/**/bin/
+
+### VS Code ###
+.vscode/
+
+### macOS ###
+.DS_Store
+
+### Windows ###
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+### Minecraft Modding ###
+# 开发运行环境（存档、配置、日志），不入库
+run/
+!**/src/**/run/
+**/src/generated/**/.cache/
+repo/
+!**/src/**/repo/
+crash-reports/
+logs/
+*.log
+
+### 模板使用提示 ###
+# 若归档产物放在仓库外的 mod 目录，此处无需额外配置。
+*.tmp
+*.bak

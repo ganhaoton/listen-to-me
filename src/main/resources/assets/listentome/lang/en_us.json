@@ -1,0 +1,9 @@
+{
+  "mod.listentome.name": "Listen to me",
+  "listentome.command.unknown_chat": "Dialogue '%s' does not exist.",
+  "listentome.command.unknown_achievement": "Achievement '%s' does not exist.",
+  "listentome.command.created_chat": "Created dialogue '%s'.",
+  "listentome.command.created_achievement": "Created achievement '%s'.",
+  "listentome.command.reloaded": "data reloaded.",
+  "listentome.command.cleaned": "All data deleted."
+}

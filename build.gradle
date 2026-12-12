@@ -1,0 +1,138 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'net.neoforged.gradle.userdev' version '7.1.38'
+}
+
+tasks.named('wrapper', Wrapper).configure {
+    distributionType = Wrapper.DistributionType.BIN
+}
+
+version = mod_version
+group = mod_group_id
+
+sourceSets.main.resources {
+    // 数据生成产物
+    srcDir('src/generated/resources')
+    // 开发期文件不进最终产物
+    exclude("**/*.bbmodel")
+    exclude("src/generated/**/.cache")
+}
+
+// 国内网络：官方 CDN 优先，国内镜像与 Maven Central 兜底。
+repositories {
+    maven { url = 'https://libraries.minecraft.net/' }
+    maven { url = 'https://neoforged.forgecdn.net/releases' }
+    maven { url = 'https://neoforged.forgecdn.net/mojang-meta' }
+    maven { url = 'https://maven.aliyun.com/repository/public' }
+    mavenCentral()
+}
+
+// NeoGradle 插件内部注入 maven.neoforged.net（含 detachedConfiguration）。
+// 不要清空 repositories，否则连它生成的 Minecraft 依赖仓库一起删掉；
+// 这里只把该不可达源就地改写到官方 ForgeCDN，保留其余仓库与内容过滤。
+repositories.all { repo ->
+    if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
+        if (repo.url.toString().contains('maven.neoforged.net')) {
+            repo.url = uri('https://neoforged.forgecdn.net/releases')
+        }
+    }
+}
+
+base {
+    archivesName = mod_id
+}
+
+// MC 1.21.1 面向 Java 21。不要用更高版本（如 JDK 27）跑 Gradle，
+// 会在脚本解析阶段报 Unsupported class file major version。
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+runs {
+    configureEach {
+        systemProperty 'forge.logging.markers', 'REGISTRIES'
+        systemProperty 'forge.logging.console.level', 'debug'
+        workingDirectory project.layout.projectDirectory.dir('run').dir(name)
+        modSource project.sourceSets.main
+    }
+
+    client {
+        systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+    }
+
+    server {
+        systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        argument '--nogui'
+    }
+
+    gameTestServer {
+        systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+    }
+
+    data {
+        arguments.addAll '--mod', project.mod_id, '--all',
+                '--output', file('src/generated/resources/').getAbsolutePath(),
+                '--existing', file('src/main/resources/').getAbsolutePath()
+    }
+}
+
+configurations {
+    runtimeClasspath.extendsFrom localRuntime
+}
+
+dependencies {
+    implementation "net.neoforged:neoforge:${neo_version}"
+
+    // 需要随包携带的前置库，用 jarJar 内嵌，玩家无需单独安装：
+    //   jarJar("group:artifact:[version]") { version { strictly "[version]"; prefer "version" } }
+    // 注意：
+    //  1. JNA 由 MC 1.21.1 本体提供，不要再 jarJar（会因两个 com.sun.jna 自动模块冲突）。
+    //  2. 若内嵌库的 module-info 声明了 FML plugin layer 无法解析的模块，
+    //     需在 jarJar 的 doLast 里重写嵌套 jar、删掉 module-info.class、保留 META-INF/services。
+    //  3. 软依赖其他模组时，不要在 Java 代码里 import 它的类型；
+    //     用类名字符串 + 反射，Mixin 用 targets 字符串 + @Coerce Object，
+    //     否则 CI 上没有对方 jar 会编译失败。
+}
+
+tasks.withType(ProcessResources).configureEach {
+    // gradle.properties 是 UTF-8；Windows 默认平台编码会把展开后的中文写坏
+    filteringCharset = 'UTF-8'
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+    ]
+    inputs.properties replaceProperties
+
+    filesMatching(['META-INF/neoforge.mods.toml']) {
+        expand replaceProperties
+    }
+}
+
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            from components.java
+        }
+    }
+    repositories {
+        maven {
+            url "file://${project.projectDir}/repo"
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}
