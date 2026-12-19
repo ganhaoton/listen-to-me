@@ -96,9 +96,9 @@ public final class OverlayRenderer {
         int bannerH = 30;
         int badgeR = 18; // 徽章比横幅略高，向上下突出
         int bannerX = (width - bannerW) / 2;
-        // 位置向下移动 25% 屏高，并夹紧不出屏
+        // 相对默认位置净下移 10% 屏高（先前下移 25%，本轮再上移 15%），并夹紧不出屏
         int baseY = Math.max(24, height - bannerH - (int) (height * 0.23) - 40);
-        int bannerY = Math.min(height - bannerH - 8, baseY + (int) (height * 0.25));
+        int bannerY = Math.max(8, Math.min(height - bannerH - 8, baseY + (int) (height * 0.10)));
         int centerX = width / 2;
         int cy = bannerY + bannerH / 2;
 

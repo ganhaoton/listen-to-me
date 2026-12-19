@@ -46,7 +46,26 @@ public final class ClientHandler {
     private static net.minecraft.client.player.Input savedInput;
     private static int lockCheckTimer;
 
+    /** 对话期间把 options.hideGui 压成 true（等同 F1），连带隐藏其他模组尊重 hideGui 的 HUD。 */
+    private static boolean savedHideGui;
+    private static boolean hideGuiLocked;
+
     private ClientHandler() {
+    }
+
+    private static void hideHud(Minecraft mc) {
+        if (!hideGuiLocked) {
+            savedHideGui = mc.options.hideGui;
+            hideGuiLocked = true;
+        }
+        mc.options.hideGui = true;
+    }
+
+    private static void restoreHud(Minecraft mc) {
+        if (hideGuiLocked) {
+            mc.options.hideGui = savedHideGui;
+            hideGuiLocked = false;
+        }
     }
 
     /* ---------- 触发入口 ---------- */
@@ -58,13 +77,17 @@ public final class ClientHandler {
         chatStart = System.currentTimeMillis();
         Minecraft mc = Minecraft.getInstance();
         mc.execute(() -> {
-            if (mc.screen == null && chat != null) {
-                mc.setScreen(new ChatScreen());
+            if (chat == null) return;
+            hideHud(mc);
+            // 展示对话前先关闭其他界面（背包/菜单等），避免"状态设了但界面没开"的死锁：
+            // 关掉旧界面后输入冻结和 HUD 隐藏都留着，却没有任何对话显示，只能靠 show 命令救。
+            if (!(mc.screen instanceof DialogueScreen)) {
+                mc.setScreen(new DialogueScreen());
             }
         });
     }
 
-    /** 供 ChatScreen 绘制当前页。 */
+    /** 供 DialogueScreen 绘制当前页。 */
     public static void renderChat(GuiGraphics g) {
         if (chat == null) return;
         float alpha = Math.min(1F, (System.currentTimeMillis() - chatStart) / (float) FADE_IN);
@@ -82,8 +105,9 @@ public final class ClientHandler {
         chat = null;
         chatId = null;
         Minecraft mc = Minecraft.getInstance();
+        restoreHud(mc);
         mc.execute(() -> {
-            if (mc.screen instanceof ChatScreen) mc.setScreen(null);
+            if (mc.screen instanceof DialogueScreen) mc.setScreen(null);
         });
         if (finishedId != null) {
             if (mc.player != null && mc.player.connection != null) {
@@ -99,6 +123,7 @@ public final class ClientHandler {
     public static void abortChat() {
         chat = null;
         chatId = null;
+        restoreHud(Minecraft.getInstance());
     }
 
     public static void showLocalAchievement(AchievementData data) {
@@ -175,7 +200,7 @@ public final class ClientHandler {
 
     /* ---------- 事件 ---------- */
 
-    /** 对话激活时取消原版 HUD（热键栏/准星/血条等）。对话 UI 由 ChatScreen 绘制。 */
+    /** 对话激活时取消原版 HUD（热键栏/准星/血条等）。对话 UI 由 DialogueScreen 绘制。 */
     @SubscribeEvent
     public static void renderPre(RenderGuiEvent.Pre event) {
         if (chat == null) return;
@@ -202,18 +227,28 @@ public final class ClientHandler {
     }
 
     /**
-     * 对话期间冻结玩家输入（双保险，ChatScreen 已接管键盘）。
+     * 对话期间冻结玩家输入（双保险，DialogueScreen 已接管键盘）。
      * 对话结束后等推进键完全松开再恢复，避免空格带出一次跳跃。
      */
     @SubscribeEvent
     public static void tickPre(ClientTickEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) {
-            resetInputState();
+            resetInputState(mc);
             return;
         }
 
         if (chat != null) {
+            // 自愈：对话状态还在，但界面不是对话界面（背包等界面被关掉后就会出现）。
+            // 这种情况输入/HUD 都被锁着却看不到对话，必须重新拉起，否则只能靠 show 命令救。
+            if (!(mc.screen instanceof DialogueScreen)) {
+                mc.execute(() -> {
+                    if (chat != null && !(mc.screen instanceof DialogueScreen)) {
+                        hideHud(mc);
+                        mc.setScreen(new DialogueScreen());
+                    }
+                });
+            }
             freezeInput(mc);
         } else if (!advanceKeyDown(mc)) {
             restoreInput(mc);
@@ -261,8 +296,9 @@ public final class ClientHandler {
         return window != null && InputConstants.isKeyDown(window.getWindow(), InputConstants.KEY_SPACE);
     }
 
-    private static void resetInputState() {
+    private static void resetInputState(Minecraft mc) {
         savedInput = null;
         lockCheckTimer = 0;
+        restoreHud(mc);
     }
 }

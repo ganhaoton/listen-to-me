@@ -6,12 +6,12 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * 对话专用 Screen。用 Screen 而不是裸 HUD 的原因：
- * MouseHandler 在 screen == null 且鼠标未抓取时，任何按键按下都会自动 grabMouse() 并归中光标，
- * 导致"一按就开始拖动就闪回窗口中心"。Screen 打开时 screen != null，不会再自动抓取。
- * 背景全透明，只画对话 UI；世界不暂停。
+ * 对话界面（真正的 Screen，不是 HUD 叠加层）。
+ * 打开期间 Minecraft.screen != null，鼠标归 Screen 管理，不会触发 MouseHandler 的自动抓取；
+ * HUD 隐藏由 options.hideGui + 取消 RenderGuiEvent.Pre 双重保证。
+ * 背景全透明，保留游戏画面；世界不暂停。
  */
-public final class ChatScreen extends Screen {
+public final class DialogueScreen extends Screen {
     private static final double LOOK_SENSITIVITY = 0.7D;
     /** 按下后移动超过这个距离才算拖动，否则松开时算点击翻页。 */
     private static final double DRAG_THRESHOLD = 3.0D;
@@ -21,7 +21,7 @@ public final class ChatScreen extends Screen {
     private boolean dragging;
     private boolean pressed;
 
-    public ChatScreen() {
+    public DialogueScreen() {
         super(Component.empty());
     }
 
