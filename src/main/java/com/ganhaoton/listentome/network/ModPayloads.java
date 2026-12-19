@@ -19,6 +19,7 @@ public final class ModPayloads {
     private ModPayloads() {
     }
 
+    /** 字符串长度上限（字符数），编解码必须使用同一个值：无参 writeUtf 默认上限只有 32767。 */
     private static final int MAX_JSON = 1_000_000;
 
     private static StreamCodec<RegistryFriendlyByteBuf, String> stringCodec() {
@@ -30,7 +31,7 @@ public final class ModPayloads {
 
             @Override
             public void encode(RegistryFriendlyByteBuf buf, String value) {
-                buf.writeUtf(value == null ? "" : value);
+                buf.writeUtf(value == null ? "" : value, MAX_JSON);
             }
         };
     }
