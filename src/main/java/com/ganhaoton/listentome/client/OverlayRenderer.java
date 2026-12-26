@@ -6,7 +6,10 @@ import com.ganhaoton.listentome.data.TextEntry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.util.FormattedCharSequence;
 
 /** 纯绘制逻辑：底部对话 HUD 与成就横幅。所有颜色均为 ARGB。 */
@@ -46,7 +49,6 @@ public final class OverlayRenderer {
 
         ChatData.Page current = chat.page(page);
         String speaker = resolvePlayer(current.title().text());
-        String body = resolvePlayer(current.text().text());
 
         Font font = Minecraft.getInstance().font;
         int centerX = width / 2;
@@ -63,12 +65,19 @@ public final class OverlayRenderer {
         g.drawString(font, speaker, scaledX, scaledY, titleColor, true);
         g.pose().popPose();
 
-        // 4. 正文：自动换行 + 阴影
+        // 4. 正文：按段着色（同一行内可多段不同颜色）+ 自动换行 + 阴影
         int bodyTop = textTop + (int) (font.lineHeight * 1.15F) + 8;
         int maxWidth = Math.min(width - 80, 720);
-        int bodyColor = withAlpha(readable(current.text().color()), a);
-        for (FormattedCharSequence line : font.split(FormattedText.of(body), maxWidth)) {
-            g.drawString(font, line, centerX - font.width(line) / 2, bodyTop, bodyColor, true);
+        MutableComponent body = Component.empty();
+        for (TextEntry segment : current.text()) {
+            String part = resolvePlayer(segment.text());
+            if (part.isEmpty()) continue;
+            body.append(Component.literal(part).withStyle(
+                    Style.EMPTY.withColor(TextColor.fromRgb(readable(segment.color())))));
+        }
+        for (FormattedCharSequence line : font.split(body, maxWidth)) {
+            g.drawString(font, line, centerX - font.width(line) / 2, bodyTop,
+                    withAlpha(TextEntry.DEFAULT_TEXT_COLOR, a), true);
             bodyTop += font.lineHeight + 2;
         }
 

@@ -29,10 +29,13 @@ ID 若不带命名空间，自动补 `listentome:`。已移除成就 subtitle �
 
 ```
 config/
-├── chat/<对话ID>.json
-├── achievement/<成就ID>.json
-└── server/<服务器IP的SHA-256>.json
+└── listentome/
+    ├── chat/<对话ID>.json
+    ├── achievement/<成就ID>.json
+    └── server/<服务器IP的SHA-256>.json
 ```
+
+首次从旧版升级时，会自动把 `config/chat`、`config/achievement`、`config/server` 中的 JSON 复制到 `config/listentome/` 对应目录（不覆盖新目录已有文件，不删除旧文件）。
 
 Windows 文件名不允许 `:`，因此 `listentome:debug` 落盘为 `listentome_debug.json`；JSON 内写入 `id` 字段保真，读取时优先采用。ID 中的 `/` 转义为 `$$`。
 
@@ -59,6 +62,31 @@ Windows 文件名不允许 `:`，因此 `listentome:debug` 落盘为 `listentome
 }
 ```
 
+一行内多段不同颜色：把 `text` 的对应页写成对象数组，每段各自带 `color`（可省略，默认白色）。单页与多页都可以用，且与旧的 `["文本","颜色"]` 写法完全兼容：
+
+```json
+{
+  "id": "listentome:rich",
+  "page": 1,
+  "title": ["system", "#E6C875"],
+  "text": [
+    {"text": "你看到了 ", "color": "#FFFFFF"},
+    {"text": "红色的字", "color": "#FF5555"},
+    {"text": " 和 ", "color": "#FFFFFF"},
+    {"text": "绿色的字", "color": "#55FF55"}
+  ]
+}
+```
+
+多页时每页再包一层数组，某页可单段、某页可多段：
+
+```json
+"text": [
+  [{"text": "第一段", "color": "#FF5555"}, {"text": "第二段", "color": "#55FF55"}],
+  ["普通的一页", "#FFFFFF"]
+]
+```
+
 成就（无 subtitle）：
 
 ```json
@@ -71,6 +99,19 @@ Windows 文件名不允许 `:`，因此 `listentome:debug` 落盘为 `listentome
 颜色可填 `#RRGGBB`、`RRGGBB` 或十进制 ARGB；缺省分别为金黄 / 白 / 黑。成就横幅底色是深黑，因此数据层保留文档要求的黑色默认值，渲染时把纯黑自动改为白色，否则文字不可见。
 
 首次启动会自动写入 `listentome:debug` 对话与成就。**读完该对话最后一页后**才弹出 `listentome:debug` 成就。`$playername$` 在渲染时替换为当前账号名。
+
+## 配置同步（sha256）
+
+服务端在玩家登录、`/listentome reload`、`/listentome clean` 时下发 `chatlist` 清单，记录每个对话/成就 ID 对应持久化文件的 SHA-256，并缓存到客户端 `config/listentome/server/<服务器IP的SHA-256>.json`：
+
+```json
+{
+  "chat": {"listentome:debug": "<sha256>"},
+  "achievement": {"listentome:debug": "<sha256>"}
+}
+```
+
+客户端拿清单里的 SHA-256 与本地文件逐一比对，缺失或不一致时才向服务端请求对应文件的完整内容，校验 SHA-256 通过后覆盖本地缓存并刷新内存；本地独有的文件保留。服务端与客户端共用配置目录（单人游戏）时哈希一致，不产生额外传输。
 
 ## 跨模组调用
 

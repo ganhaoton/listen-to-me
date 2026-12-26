@@ -2,6 +2,7 @@ package com.ganhaoton.listentome.data;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 
 /** 一段文本及其 ARGB 颜色，对应 JSON 里的 ["文本", "颜色"]。 */
@@ -63,6 +64,14 @@ public final class TextEntry {
         return array;
     }
 
+    /** 多段富文本中的一段：{"text": "...", "color": "#RRGGBB"}。 */
+    public JsonObject toSegmentJson() {
+        JsonObject object = new JsonObject();
+        object.addProperty("text", text);
+        object.addProperty("color", String.format("#%06X", color & 0xFFFFFF));
+        return object;
+    }
+
     /** 兼容 ["文本"] 与 ["文本", "颜色"] 两种形式。 */
     public static TextEntry fromJson(JsonElement element, int fallbackColor) {
         if (element == null || element.isJsonNull()) return new TextEntry("", fallbackColor);
@@ -76,5 +85,18 @@ public final class TextEntry {
             return new TextEntry(text, color);
         }
         return new TextEntry("", fallbackColor);
+    }
+
+    /** 解析富文本段：对象段优先，兼容旧的字符串 / ["文本","颜色"] 写法。 */
+    public static TextEntry fromSegment(JsonElement element, int fallbackColor) {
+        if (element != null && element.isJsonObject()) {
+            JsonObject object = element.getAsJsonObject();
+            String text = object.has("text") && !object.get("text").isJsonNull()
+                    ? object.get("text").getAsString() : "";
+            int color = object.has("color") && object.get("color").isJsonPrimitive()
+                    ? parseColor(object.get("color").getAsString(), fallbackColor) : fallbackColor;
+            return new TextEntry(text, color);
+        }
+        return fromJson(element, fallbackColor);
     }
 }

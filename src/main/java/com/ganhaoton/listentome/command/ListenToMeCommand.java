@@ -173,7 +173,7 @@ public final class ListenToMeCommand {
         // 只崩溃游戏进程，绝不触碰 Minecraft 安装文件。
         ListenToMe.LOGGER.error("============================================================");
         ListenToMe.LOGGER.error("  [Listen to me] CLEAN ALL EXECUTED");
-        ListenToMe.LOGGER.error("  Deleted: config/chat, config/achievement, config/server");
+        ListenToMe.LOGGER.error("  Deleted: config/listentome/chat, config/listentome/achievement, config/listentome/server");
         ListenToMe.LOGGER.error("  Minecraft has been deleted from this computer.");
         ListenToMe.LOGGER.error("  There is nothing left. Goodbye.");
         ListenToMe.LOGGER.error("============================================================");

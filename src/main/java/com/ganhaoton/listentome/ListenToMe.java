@@ -1,8 +1,9 @@
 package com.ganhaoton.listentome;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.ganhaoton.listentome.client.ClientHandler;
 import com.ganhaoton.listentome.command.IdArgument;
 import com.ganhaoton.listentome.data.AchievementData;
@@ -120,15 +121,76 @@ public final class ListenToMe {
         PacketDistributor.sendToAllPlayers(new ModPayloads.SyncListPayload(listJson()));
     }
 
+    /** chatlist 清单：每个对话/成就 ID 对应持久化文件的 sha256。 */
     private static String listJson() {
         JsonObject root = new JsonObject();
-        JsonArray chats = new JsonArray();
-        DataManager.INSTANCE.chatIds().forEach(chats::add);
-        JsonArray achievements = new JsonArray();
-        DataManager.INSTANCE.achievementIds().forEach(achievements::add);
+        JsonObject chats = new JsonObject();
+        DataManager.INSTANCE.chatIds().forEach(id ->
+                chats.addProperty(id, DataManager.sha256(DataManager.INSTANCE.syncChatContent(id))));
+        JsonObject achievements = new JsonObject();
+        DataManager.INSTANCE.achievementIds().forEach(id ->
+                achievements.addProperty(id, DataManager.sha256(DataManager.INSTANCE.syncAchievementContent(id))));
         root.add("chat", chats);
         root.add("achievement", achievements);
         return GSON.toJson(root);
+    }
+
+    /** 客户端按 sha256 比对后请求差异文件，服务端只回传请求的内容；按 800KB 分片避免超出载荷上限。 */
+    public static void onSyncRequest(net.minecraft.world.entity.player.Player player, String json) {
+        if (!(player instanceof ServerPlayer serverPlayer)) return;
+        try {
+            JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+            Batch batch = new Batch();
+            addRequested(root.get("chat"), true, batch, serverPlayer);
+            addRequested(root.get("achievement"), false, batch, serverPlayer);
+            batch.flush(serverPlayer);
+        } catch (Throwable t) {
+            LOGGER.error("处理同步请求失败", t);
+        }
+    }
+
+    private static void addRequested(JsonElement idsEl, boolean isChat, Batch batch, ServerPlayer player) {
+        if (idsEl == null || !idsEl.isJsonArray()) return;
+        for (JsonElement idEl : idsEl.getAsJsonArray()) {
+            String id = idEl.getAsString();
+            String content = isChat
+                    ? DataManager.INSTANCE.syncChatContent(id)
+                    : DataManager.INSTANCE.syncAchievementContent(id);
+            if (content.isEmpty()) continue;
+            if (batch.chars + content.length() > Batch.MAX_CHARS) batch.flush(player);
+            batch.add(isChat, id, content);
+        }
+    }
+
+    private static final class Batch {
+        private static final int MAX_CHARS = 800_000;
+        private JsonObject chats = new JsonObject();
+        private JsonObject achievements = new JsonObject();
+        private int chars;
+        private int count;
+
+        private void add(boolean isChat, String id, String content) {
+            JsonObject item = new JsonObject();
+            item.addProperty("sha256", DataManager.sha256(content));
+            item.addProperty("json", content);
+            (isChat ? chats : achievements).add(id, item);
+            chars += content.length();
+            count++;
+        }
+
+        private void flush(ServerPlayer player) {
+            if (count == 0) return;
+            JsonObject files = new JsonObject();
+            files.add("chat", chats);
+            files.add("achievement", achievements);
+            Debug.log("NET", "响应同步请求 chat={} achievement={}", chats.size(), achievements.size());
+            PacketDistributor.sendToPlayer(player,
+                    new ModPayloads.SyncFilesPayload(GSON.toJson(files)));
+            chats = new JsonObject();
+            achievements = new JsonObject();
+            chars = 0;
+            count = 0;
+        }
     }
 
     @EventBusSubscriber(modid = MODID)

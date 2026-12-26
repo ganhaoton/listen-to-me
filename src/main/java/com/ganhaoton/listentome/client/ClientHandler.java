@@ -23,7 +23,9 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** 客户端状态中心：接收网络数据、管理动画与输入、驱动渲染。 */
 @EventBusSubscriber(modid = ListenToMe.MODID, value = Dist.CLIENT)
@@ -168,28 +170,76 @@ public final class ClientHandler {
         });
     }
 
+    /** 收到 chatlist 清单：记录每个文件的 sha256，比对本地文件，不一致则请求服务端覆盖。 */
     public static void onSyncListPayload(String json) {
-        Debug.log("CLIENT", "收到列表同步载荷 len={}", json.length());
+        Debug.log("CLIENT", "收到 chatlist 清单 len={}", json.length());
         try {
             JsonObject root = JsonParser.parseString(json).getAsJsonObject();
-            List<String> chatIds = strings(root.get("chat"));
-            List<String> achievementIds = strings(root.get("achievement"));
+            Map<String, String> chatHashes = hashes(root.get("chat"));
+            Map<String, String> achievementHashes = hashes(root.get("achievement"));
             String key = serverKey();
-            Debug.log("CLIENT", "写入服务器列表 key={} chat={} ach={}", key, chatIds, achievementIds);
-            DataManager.INSTANCE.saveServerList(key, chatIds, achievementIds);
-            Debug.log("CLIENT", "列表同步完成");
+            DataManager.INSTANCE.saveServerList(key, chatHashes, achievementHashes);
+
+            List<String> needChat = new ArrayList<>();
+            for (Map.Entry<String, String> e : chatHashes.entrySet()) {
+                String local = DataManager.INSTANCE.chatFileSha256(e.getKey());
+                if (local == null || !local.equals(e.getValue())) needChat.add(e.getKey());
+            }
+            List<String> needAchievement = new ArrayList<>();
+            for (Map.Entry<String, String> e : achievementHashes.entrySet()) {
+                String local = DataManager.INSTANCE.achievementFileSha256(e.getKey());
+                if (local == null || !local.equals(e.getValue())) needAchievement.add(e.getKey());
+            }
+            Debug.log("CLIENT", "sha256 比对完成 key={} needChat={} needAch={}",
+                    key, needChat, needAchievement);
+            if (!needChat.isEmpty() || !needAchievement.isEmpty()) {
+                JsonObject request = new JsonObject();
+                request.add("chat", toArray(needChat));
+                request.add("achievement", toArray(needAchievement));
+                PacketDistributor.sendToServer(
+                        new ModPayloads.SyncRequestPayload(GSON.toJson(request)));
+            }
         } catch (Throwable t) {
-            Debug.error("CLIENT", "处理列表同步失败（已吞掉）", t);
+            Debug.error("CLIENT", "处理 chatlist 同步失败（已吞掉）", t);
         }
     }
 
-    private static List<String> strings(JsonElement element) {
-        List<String> result = new ArrayList<>();
-        if (element != null && element.isJsonArray()) {
-            JsonArray array = element.getAsJsonArray();
-            array.forEach(e -> result.add(e.getAsString()));
+    /** 处理服务端回传的差异文件：校验 sha256 后覆盖本地缓存并刷新内存。 */
+    public static void onSyncFilesPayload(String json) {
+        Debug.log("CLIENT", "收到同步文件载荷 len={}", json.length());
+        try {
+            JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+            JsonObject chatFiles = root.has("chat") && root.get("chat").isJsonObject()
+                    ? root.get("chat").getAsJsonObject() : null;
+            JsonObject achievementFiles = root.has("achievement") && root.get("achievement").isJsonObject()
+                    ? root.get("achievement").getAsJsonObject() : null;
+            int applied = DataManager.INSTANCE.applySyncedFiles(chatFiles, achievementFiles);
+            Debug.log("CLIENT", "同步文件已应用 count={}", applied);
+        } catch (Throwable t) {
+            Debug.error("CLIENT", "应用同步文件失败（已吞掉）", t);
+        }
+    }
+
+    /** 兼容新对象清单 {"id":"sha256"} 与旧数组清单 ["id"]（旧格式视作需要同步）。 */
+    private static Map<String, String> hashes(JsonElement element) {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (element == null) return result;
+        if (element.isJsonObject()) {
+            for (Map.Entry<String, JsonElement> e : element.getAsJsonObject().entrySet()) {
+                result.put(e.getKey(), e.getValue().isJsonPrimitive() ? e.getValue().getAsString() : "");
+            }
+        } else if (element.isJsonArray()) {
+            for (JsonElement e : element.getAsJsonArray()) {
+                result.put(e.getAsString(), "");
+            }
         }
         return result;
+    }
+
+    private static JsonArray toArray(List<String> values) {
+        JsonArray array = new JsonArray();
+        values.forEach(array::add);
+        return array;
     }
 
     private static String serverKey() {

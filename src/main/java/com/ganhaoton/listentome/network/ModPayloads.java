@@ -108,6 +108,56 @@ public final class ModPayloads {
         }
     }
 
+    /** 客户端 → 服务端：按 chatlist 里的 sha256 比对后，请求差异文件。 */
+    public record SyncRequestPayload(String json) implements CustomPacketPayload {
+        public static final Type<SyncRequestPayload> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(ListenToMe.MODID, "sync_request"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SyncRequestPayload> CODEC =
+                new StreamCodec<>() {
+                    private final StreamCodec<RegistryFriendlyByteBuf, String> inner = stringCodec();
+
+                    @Override
+                    public SyncRequestPayload decode(RegistryFriendlyByteBuf buf) {
+                        return new SyncRequestPayload(inner.decode(buf));
+                    }
+
+                    @Override
+                    public void encode(RegistryFriendlyByteBuf buf, SyncRequestPayload value) {
+                        inner.encode(buf, value.json);
+                    }
+                };
+
+        @Override
+        public Type<SyncRequestPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** 服务端 → 客户端：下发差异文件的完整 JSON 与 sha256。 */
+    public record SyncFilesPayload(String json) implements CustomPacketPayload {
+        public static final Type<SyncFilesPayload> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(ListenToMe.MODID, "sync_files"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SyncFilesPayload> CODEC =
+                new StreamCodec<>() {
+                    private final StreamCodec<RegistryFriendlyByteBuf, String> inner = stringCodec();
+
+                    @Override
+                    public SyncFilesPayload decode(RegistryFriendlyByteBuf buf) {
+                        return new SyncFilesPayload(inner.decode(buf));
+                    }
+
+                    @Override
+                    public void encode(RegistryFriendlyByteBuf buf, SyncFilesPayload value) {
+                        inner.encode(buf, value.json);
+                    }
+                };
+
+        @Override
+        public Type<SyncFilesPayload> type() {
+            return TYPE;
+        }
+    }
+
     /** 客户端 → 服务端：对话已读完，请求发放关联成就。 */
     public record DialogueFinishedPayload(String chatId) implements CustomPacketPayload {
         public static final Type<DialogueFinishedPayload> TYPE =
@@ -173,6 +223,11 @@ public final class ModPayloads {
                     (payload, context) -> withClient(context, () -> ClientHandler.onAchievementPayload(payload.json())));
             registrar.playToClient(SyncListPayload.TYPE, SyncListPayload.CODEC,
                     (payload, context) -> withClient(context, () -> ClientHandler.onSyncListPayload(payload.json())));
+            registrar.playToServer(SyncRequestPayload.TYPE, SyncRequestPayload.CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            ListenToMe.onSyncRequest(context.player(), payload.json())));
+            registrar.playToClient(SyncFilesPayload.TYPE, SyncFilesPayload.CODEC,
+                    (payload, context) -> withClient(context, () -> ClientHandler.onSyncFilesPayload(payload.json())));
             registrar.playToServer(DialogueFinishedPayload.TYPE, DialogueFinishedPayload.CODEC,
                     (payload, context) -> context.enqueueWork(() ->
                             ListenToMe.onDialogueFinished(context.player(), payload.chatId())));

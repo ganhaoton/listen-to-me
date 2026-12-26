@@ -2,6 +2,7 @@ package com.ganhaoton.listentome.data;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.ganhaoton.listentome.Debug;
@@ -12,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -20,7 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-/** 负责 config/chat、config/achievement、config/server 下所有 JSON 的读写。双端各持一个实例。 */
+/** 负责 config/listentome/{chat,achievement,server} 下所有 JSON 的读写与 sha256 校验。双端各持一个实例。 */
 public final class DataManager {
     public static final String DEBUG_ID = "listentome:debug";
 
@@ -37,16 +39,26 @@ public final class DataManager {
     private DataManager() {
     }
 
+    /** 本模组配置根目录：config/listentome。 */
+    public Path configDir() {
+        return FMLPaths.CONFIGDIR.get().resolve(ListenToMe.MODID);
+    }
+
     public Path chatDir() {
-        return FMLPaths.CONFIGDIR.get().resolve("chat");
+        return configDir().resolve("chat");
     }
 
     public Path achievementDir() {
-        return FMLPaths.CONFIGDIR.get().resolve("achievement");
+        return configDir().resolve("achievement");
     }
 
     public Path serverDir() {
-        return FMLPaths.CONFIGDIR.get().resolve("server");
+        return configDir().resolve("server");
+    }
+
+    /** 旧版目录（升级时一次性复制进新目录，不删原文件）。 */
+    private Path legacyDir(String name) {
+        return FMLPaths.CONFIGDIR.get().resolve(name);
     }
 
     public Map<String, ChatData> chats() {
@@ -79,10 +91,11 @@ public final class DataManager {
 
     /** 扫描目录并重建内存数据；缺失的 debug 内容会自动写入。 */
     public void load() {
-        Debug.log("DATA", "load 开始 chatDir={}", chatDir());
+        Debug.log("DATA", "load 开始 configDir={}", configDir());
         chats.clear();
         achievements.clear();
         ensureDirs();
+        migrateLegacy();
 
         loadChatFiles();
         loadAchievementFiles();
@@ -109,6 +122,33 @@ public final class DataManager {
             Files.createDirectories(serverDir());
         } catch (IOException e) {
             ListenToMe.LOGGER.error("无法创建 Listen to me 配置目录", e);
+        }
+    }
+
+    /** 把旧版 config/chat、config/achievement、config/server 的 JSON 复制到新目录（不覆盖、不删除旧文件）。 */
+    private void migrateLegacy() {
+        int copied = 0;
+        for (String name : List.of("chat", "achievement", "server")) {
+            Path oldDir = legacyDir(name);
+            Path newDir = configDir().resolve(name);
+            if (!Files.isDirectory(oldDir)) continue;
+            try (Stream<Path> stream = Files.list(oldDir)) {
+                for (Path old : stream.filter(p -> p.toString().endsWith(".json")).toList()) {
+                    Path target = newDir.resolve(old.getFileName());
+                    if (Files.exists(target)) continue;
+                    try {
+                        Files.copy(old, target, StandardCopyOption.COPY_ATTRIBUTES);
+                        copied++;
+                    } catch (IOException e) {
+                        ListenToMe.LOGGER.error("迁移旧配置失败: {}", old, e);
+                    }
+                }
+            } catch (IOException e) {
+                ListenToMe.LOGGER.error("扫描旧配置目录失败: {}", oldDir, e);
+            }
+        }
+        if (copied > 0) {
+            ListenToMe.LOGGER.info("已从旧 config 目录复制 {} 个 JSON 到 {}", copied, configDir());
         }
     }
 
@@ -169,7 +209,7 @@ public final class DataManager {
         return data;
     }
 
-    private void write(Path path, JsonObject root) {
+    public void write(Path path, JsonObject root) {
         try {
             Files.createDirectories(path.getParent());
             Files.writeString(path, GSON.toJson(root) + System.lineSeparator(), StandardCharsets.UTF_8);
@@ -244,16 +284,120 @@ public final class DataManager {
         saveAchievement(data);
     }
 
-    /** 写入从服务端同步下来的 ID 列表。 */
-    public void saveServerList(String serverKey, List<String> chatIds, List<String> achievementIds) {
+    /* ---------- 双端同步：chatlist 清单记录 sha256 ---------- */
+
+    /** 写入从服务端同步下来的清单：{"chat":{"id":"sha256"},"achievement":{"id":"sha256"}}。 */
+    public void saveServerList(String serverKey, Map<String, String> chatHashes,
+                               Map<String, String> achievementHashes) {
         JsonObject root = new JsonObject();
-        com.google.gson.JsonArray chatArray = new com.google.gson.JsonArray();
-        chatIds.forEach(chatArray::add);
-        com.google.gson.JsonArray achievementArray = new com.google.gson.JsonArray();
-        achievementIds.forEach(achievementArray::add);
-        root.add("chat", chatArray);
-        root.add("achievement", achievementArray);
+        JsonObject chatObject = new JsonObject();
+        chatHashes.forEach(chatObject::addProperty);
+        JsonObject achievementObject = new JsonObject();
+        achievementHashes.forEach(achievementObject::addProperty);
+        root.add("chat", chatObject);
+        root.add("achievement", achievementObject);
         write(serverDir().resolve(sha256(serverKey) + ".json"), root);
+    }
+
+    /** 本地持久化文件内容的 sha256；文件不存在返回 null。 */
+    public String fileSha256(Path path) {
+        try {
+            if (!Files.isRegularFile(path)) return null;
+            return sha256(Files.readString(path, StandardCharsets.UTF_8).trim());
+        } catch (IOException e) {
+            ListenToMe.LOGGER.error("计算文件 sha256 失败: {}", path, e);
+            return null;
+        }
+    }
+
+    public String chatFileSha256(String id) {
+        return fileSha256(chatDir().resolve(fileName(id)));
+    }
+
+    public String achievementFileSha256(String id) {
+        return fileSha256(achievementDir().resolve(fileName(id)));
+    }
+
+    /** 规范化 JSON 内容的 sha256（与 fileSha256 对写盘文件的结果一致，不受行尾影响）。 */
+    public static String jsonSha256(JsonObject root) {
+        return sha256(GSON.toJson(root));
+    }
+
+    /** 同步下发的对话内容：优先读磁盘原文，保证与清单 sha256 一致。 */
+    public String syncChatContent(String id) {
+        Path path = chatDir().resolve(fileName(id));
+        try {
+            if (Files.isRegularFile(path)) return Files.readString(path, StandardCharsets.UTF_8).trim();
+        } catch (IOException e) {
+            ListenToMe.LOGGER.error("读取同步对话失败: {}", id, e);
+        }
+        ChatData data = chats.get(id);
+        return data == null ? "" : GSON.toJson(data.toJson());
+    }
+
+    /** 同步下发的成就内容：优先读磁盘原文，保证与清单 sha256 一致。 */
+    public String syncAchievementContent(String id) {
+        Path path = achievementDir().resolve(fileName(id));
+        try {
+            if (Files.isRegularFile(path)) return Files.readString(path, StandardCharsets.UTF_8).trim();
+        } catch (IOException e) {
+            ListenToMe.LOGGER.error("读取同步成就失败: {}", id, e);
+        }
+        AchievementData data = achievements.get(id);
+        return data == null ? "" : GSON.toJson(data.toJson());
+    }
+
+    /** 客户端按 sha256 校验后覆盖写盘并刷新内存。返回写入数量。 */
+    public int applySyncedFiles(JsonObject chatFiles, JsonObject achievementFiles) {
+        int applied = 0;
+        if (chatFiles != null) {
+            for (Map.Entry<String, JsonElement> entry : chatFiles.entrySet()) {
+                String id = entry.getKey();
+                if (!entry.getValue().isJsonObject()) continue;
+                JsonObject item = entry.getValue().getAsJsonObject();
+                String content = item.has("json") && item.get("json").isJsonPrimitive()
+                        ? item.get("json").getAsString() : null;
+                String expected = item.has("sha256") && item.get("sha256").isJsonPrimitive()
+                        ? item.get("sha256").getAsString() : null;
+                if (content == null || expected == null || !expected.equals(sha256(content.trim()))) {
+                    ListenToMe.LOGGER.warn("同步对话 {} sha256 校验失败，已跳过", id);
+                    continue;
+                }
+                try {
+                    JsonObject root = JsonParser.parseString(content).getAsJsonObject();
+                    ChatData data = ChatData.fromJson(id, root);
+                    chats.put(id, data);
+                    write(chatDir().resolve(fileName(id)), root);
+                    applied++;
+                } catch (Exception e) {
+                    ListenToMe.LOGGER.error("应用同步对话失败: {}", id, e);
+                }
+            }
+        }
+        if (achievementFiles != null) {
+            for (Map.Entry<String, JsonElement> entry : achievementFiles.entrySet()) {
+                String id = entry.getKey();
+                if (!entry.getValue().isJsonObject()) continue;
+                JsonObject item = entry.getValue().getAsJsonObject();
+                String content = item.has("json") && item.get("json").isJsonPrimitive()
+                        ? item.get("json").getAsString() : null;
+                String expected = item.has("sha256") && item.get("sha256").isJsonPrimitive()
+                        ? item.get("sha256").getAsString() : null;
+                if (content == null || expected == null || !expected.equals(sha256(content.trim()))) {
+                    ListenToMe.LOGGER.warn("同步成就 {} sha256 校验失败，已跳过", id);
+                    continue;
+                }
+                try {
+                    JsonObject root = JsonParser.parseString(content).getAsJsonObject();
+                    achievements.put(id, AchievementData.fromJson(id, root));
+                    write(achievementDir().resolve(fileName(id)), root);
+                    applied++;
+                } catch (Exception e) {
+                    ListenToMe.LOGGER.error("应用同步成就失败: {}", id, e);
+                }
+            }
+        }
+        return applied;
     }
 
     public static String sha256(String input) {
@@ -268,7 +412,7 @@ public final class DataManager {
         }
     }
 
-    /** 只删除本模组三个目录下的 JSON 文件，不碰目录本身，也不碰 Minecraft 文件。 */
+    /** 只删除本模组 chat、achievement、server 下的 JSON 文件，不碰目录本身，也不碰 Minecraft 文件。 */
     public void cleanAll() {
         int deleted = 0;
         for (Path dir : List.of(chatDir(), achievementDir(), serverDir())) {
